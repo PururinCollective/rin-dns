@@ -1,0 +1,51 @@
+# systemd unit for RIN (Resolved If Named).
+#
+#   make install-service            (writes this with your PREFIX)
+#   systemctl enable --now rin
+#
+# Why root: AdGuard Home keeps AdGuardHome.yaml 0600 and owned by root, and
+# RIN has to read it.  A root-owned file needs no capability for root to read
+# it, so CapabilityBoundingSet= below takes every one away: this root cannot
+# override file permissions, bind privileged ports, change owners or load
+# anything.  Port 10053 needs no capability either.  The filesystem is read
+# only to it; RIN never writes anything.
+#
+# Reload re-reads AdGuardHome.yaml at once; RIN also notices a change by
+# itself within watch-interval.  Changes to rin.conf need a restart.
+
+[Unit]
+Description=RIN (Resolved If Named) -- DNS gatekeeper for NGINX
+After=network-online.target AdGuardHome.service
+Wants=network-online.target
+Before=nginx.service
+
+[Service]
+Type=simple
+ExecStart=/opt/rin-dns/bin/rin -c /opt/rin-dns/bin/rin.conf
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2
+
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
