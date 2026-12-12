@@ -157,3 +157,48 @@ Some things to know:
 
 The same pattern works for any other slow host: copy the block, give it its
 own `keys_zone` and cache folder, and change `server_name` and the extensions.
+
+### Looking inside the cache
+
+Free NGINX has no cache viewer, but the cache is plain files: each one starts
+with a `KEY: ` line holding the cache key, which here is the host and path.
+
+How big it is, and how many files:
+
+```bash
+sudo du -sh /var/cache/nginx/mikrotik
+sudo find /var/cache/nginx/mikrotik -type f | wc -l
+```
+
+Every cached URL with its size:
+
+```bash
+sudo find /var/cache/nginx/mikrotik -type f -exec sh -c 'printf "%s\t%s\n" "$(du -h "$1" | cut -f1)" "$(grep -a -m1 "^KEY: " "$1" | cut -c6-)"' _ {} \; | sort -k2
+```
+
+To drop one file, find it by the MD5 of its key (with `levels=1:2` it sits
+under `<last hex digit>/<two digits before it>/`) and delete it. NGINX fetches
+it again on the next request:
+
+```bash
+f=$(sudo find /var/cache/nginx/mikrotik -type f -name "$(echo -n 'download.mikrotik.com/routeros/7.25.3/routeros-7.25.3-arm64.npk' | md5sum | cut -d' ' -f1)")
+echo "$f" && sudo rm "$f"
+```
+
+To empty the whole cache, keep the folder and delete what's in it:
+`sudo find /var/cache/nginx/mikrotik -mindepth 1 -delete`.
+
+To see `HIT`, `MISS`, `REVALIDATED` or `STALE` for every request, add a log
+format to the `http` block:
+
+```nginx
+    log_format cache '$remote_addr [$time_local] "$request" $status $body_bytes_sent $upstream_cache_status';
+```
+
+and a log to the cached `server`:
+
+```nginx
+        access_log /var/log/nginx/mikrotik-cache.log cache;
+```
+
+Reload, then watch it with `tail -f /var/log/nginx/mikrotik-cache.log`.
