@@ -69,3 +69,91 @@ NGINX's own 502 needs nothing more; to show the page when a backend returns
 There is no page on 443. The `stream` block passes TLS through without the
 site's certificate, so for a refused name NGINX can only close the connection,
 and the browser shows a connection error.
+
+## Caching a site
+
+A slow upstream, such as `download.mikrotik.com` seen from Malaysia, can be
+cached on the HTTP side. Give it a `server` block of its own. A `server_name`
+match wins over the catch-all `listen 80` server, so every other host is
+proxied as before.
+
+1. Create the cache folder, owned by the user NGINX runs as (`www-data` on
+   Debian and Ubuntu, `nginx` on RHEL):
+
+   ```bash
+   sudo mkdir -p /var/cache/nginx/mikrotik
+   sudo chown www-data: /var/cache/nginx/mikrotik
+   ```
+
+2. Add the cache zone and the server to the `http` block:
+
+   ```nginx
+       # 20 GB at most; an entry nobody asks for in 90 days is dropped
+       proxy_cache_path /var/cache/nginx/mikrotik
+                        levels=1:2 keys_zone=mikrotik:10m
+                        max_size=20g inactive=90d use_temp_path=off;
+
+       server {
+           listen 80;
+           server_name download.mikrotik.com;
+
+           proxy_set_header   Host $host;
+           proxy_http_version 1.1;
+           proxy_set_header   Connection "";
+           proxy_cache        mikrotik;
+           proxy_cache_key    $host$uri;      # ignore ?query strings
+           proxy_cache_revalidate on;
+           proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+           proxy_cache_lock   on;             # one upstream fetch per file
+           proxy_cache_lock_timeout 10m;      # big files, slow link
+           proxy_cache_lock_age     10m;
+           add_header X-Cache-Status $upstream_cache_status always;
+
+           # Firmware and packages: the version is in the path, so a file never changes
+           location ~* \.(npk|zip|img|iso|vdi|vmdk|ova|vhdx|exe|dmg|tar\.gz)$ {
+               proxy_pass http://$host;
+               proxy_ignore_headers Cache-Control Expires Set-Cookie;
+               proxy_cache_valid 200 90d;
+               proxy_cache_valid 404 1m;
+           }
+
+           # Everything else (indexes, changelogs): cache briefly
+           location / {
+               proxy_pass http://$host;
+               proxy_cache_valid 200 10m;
+               proxy_cache_valid 404 1m;
+           }
+       }
+   ```
+
+3. Make sure the name is allowed: `rin -t download.mikrotik.com`. A refused
+   name is never fetched, so there is nothing to cache.
+
+4. Reload NGINX: `sudo nginx -t && sudo systemctl reload nginx`.
+
+5. Fetch the same file twice. The first answer says `X-Cache-Status: MISS`,
+   the second `HIT`:
+
+   ```bash
+   curl -sI http://download.mikrotik.com/routeros/<version>/<file>.npk | grep -i x-cache
+   ```
+
+Some things to know:
+
+- Only plain HTTP is cached. The `stream` block passes TLS through without
+  ever seeing the file, so a download over `https://` stays as slow as before.
+  Have routers and users fetch over `http://`.
+- RouterOS's own update check may download from `upgrade.mikrotik.com`
+  instead. Add it to `server_name` to cache that too. Its "latest version"
+  files (`NEWEST…`) change with each release; they don't match the firmware
+  extensions, so they fall into the ten-minute `location /`.
+- Resumed downloads work. With caching on, NGINX fetches the whole file once
+  and serves byte ranges from the cache.
+- `proxy_cache_lock` makes clients asking for the same file at the same time
+  wait for one fetch, instead of each pulling it across the slow link. A file
+  that takes longer than `proxy_cache_lock_timeout` to arrive sends the
+  waiting clients upstream uncached; raise it if your files are bigger or your
+  link slower.
+
+The same pattern works for any other slow host: copy the block, give it its
+own `keys_zone` and cache folder, and change `server_name` and the extensions.

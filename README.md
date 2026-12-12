@@ -53,7 +53,7 @@ Check a name:
 |---|---|
 | [📦 Install](docs/install.md) | requirements, build, systemd, first run |
 | [🗒️ Allowed names](docs/allowlist.md) | which AdGuard rewrites and rules count |
-| [🔧 NGINX setup](docs/nginx.md) | `resolver`, HTTP and HTTPS, custom 502 page |
+| [🔧 NGINX setup](docs/nginx.md) | `resolver`, HTTP and HTTPS, custom 502 page, caching a slow site |
 | [⚙️ Configuration](docs/configuration.md) | every important `rin.conf` setting |
 | [📈 Operating](docs/operating.md) | reload, logs, identity probe, troubleshooting |
 
