@@ -117,6 +117,30 @@ stream {
 A name not on the list shows up in NGINX's error log as
 `could not be resolved (5: Operation refused)`.
 
+### Custom 502 page
+
+On the HTTP side, a refused name (or a site that doesn't answer) gets NGINX's
+plain 502 page. [`contrib/502.html`](contrib/502.html) is a friendlier one
+that shows which hop failed and a request ID to quote. Copy it to
+`/etc/nginx/errors/__rin/502.html` and add this to the HTTP `server`:
+
+```nginx
+    error_page 502 /__rin/502.html;
+    location = /__rin/502.html {
+        root /etc/nginx/errors;
+        internal;     # not reachable as a normal URL
+        ssi on;       # fills in the time, host, request ID and client IP
+    }
+```
+
+The odd path keeps it from hiding a real `/502.html` on a proxied site.
+NGINX's own 502 needs nothing more; to show the page when a backend returns
+502 itself as well, add `proxy_intercept_errors on;`.
+
+There is no page on 443. The `stream` block passes TLS through without the
+site's certificate, so for a refused name NGINX can only close the connection,
+and the browser shows a connection error.
+
 ## ⚙️ Configuration
 
 Every setting is documented where it lives, in [`rin.conf`](rin.conf), at its
